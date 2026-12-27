@@ -1,36 +1,54 @@
 import { ApiError } from '@/lib/errors'
+import { requireMemberContext } from '@/lib/server/backend'
+import { getS3Config, isLocalBackend } from '@/lib/server/env'
 import { fail, json } from '@/lib/server/http'
-import { getUploads, requireAccount } from '@/lib/server/store'
+import {
+  MAX_UPLOAD_BYTES,
+  UPLOAD_KEY_PATTERN,
+  getLocalUploads,
+  normalizeImageContentType,
+} from '@/lib/server/storage'
 
-const KEY_PATTERN = /^[a-zA-Z0-9:_-]{8,160}$/
-const MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+export const dynamic = 'force-dynamic'
+
+function ensureLocalFallback() {
+  if (getS3Config() || !isLocalBackend()) {
+    throw new ApiError(404, 'Direct local upload route is disabled when S3 is configured.')
+  }
+}
 
 export async function PUT(req: Request, { params }: { params: Promise<{ key: string }> }) {
   try {
-    requireAccount(req)
+    ensureLocalFallback()
+    const { member } = await requireMemberContext(req)
     const { key } = await params
-    if (!KEY_PATTERN.test(key)) throw new ApiError(400, 'Invalid upload key.')
+    if (!UPLOAD_KEY_PATTERN.test(key) || !key.startsWith(`${member.societyId}_`)) {
+      throw new ApiError(403, 'Invalid upload key for this society.')
+    }
 
-    const contentType = (req.headers.get('content-type') ?? '').split(';')[0].trim()
-    if (!contentType.startsWith('image/')) throw new ApiError(415, 'Only image uploads are accepted.')
-
-    const bytes = await req.arrayBuffer()
+    const contentType = normalizeImageContentType(req.headers.get('content-type'))
+    const bytes = new Uint8Array(await req.arrayBuffer())
     if (bytes.byteLength === 0) throw new ApiError(422, 'The uploaded photo is empty.')
     if (bytes.byteLength > MAX_UPLOAD_BYTES) throw new ApiError(413, 'Photos must be under 8 MB.')
 
-    getUploads().set(key, { contentType, bytes, storedAt: Date.now() })
+    getLocalUploads().set(key, { contentType, bytes, storedAt: Date.now() })
     return json({ ok: true }, 201)
   } catch (error) {
     return fail(error)
   }
 }
 
-export async function GET(_req: Request, { params }: { params: Promise<{ key: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ key: string }> }) {
   try {
+    ensureLocalFallback()
+    const { member } = await requireMemberContext(req)
     const { key } = await params
-    const upload = getUploads().get(key)
+    if (!UPLOAD_KEY_PATTERN.test(key) || !key.startsWith(`${member.societyId}_`)) {
+      throw new ApiError(403, 'Access denied.')
+    }
+    const upload = getLocalUploads().get(key)
     if (!upload) throw new ApiError(404, 'Photo not found.')
-    return new Response(upload.bytes, {
+    return new Response(Buffer.from(upload.bytes), {
       status: 200,
       headers: {
         'Content-Type': upload.contentType,

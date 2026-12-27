@@ -1,13 +1,17 @@
 import { NextResponse } from 'next/server'
 
+import { signOutOnServer } from '@/lib/server/backend'
 import { fail } from '@/lib/server/http'
-import { destroySession, SESSION_COOKIE } from '@/lib/server/store'
+
+export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
   try {
-    destroySession(req)
+    const clears = await signOutOnServer(req)
     const response = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } })
-    response.cookies.set(SESSION_COOKIE, '', { httpOnly: true, sameSite: 'lax', path: '/', maxAge: 0 })
+    for (const c of clears) {
+      response.cookies.set(c.name, c.value, c.options)
+    }
     return response
   } catch (error) {
     return fail(error)

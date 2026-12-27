@@ -1,11 +1,12 @@
-import { listVendors } from '@/lib/mock/engine'
+import { requireMemberContext } from '@/lib/server/backend'
 import { fail, json } from '@/lib/server/http'
-import { getState, requireAccount } from '@/lib/server/store'
+
+export const dynamic = 'force-dynamic'
 
 export async function GET(req: Request) {
   try {
-    requireAccount(req)
-    return json(listVendors(getState()))
+    const { member } = await requireMemberContext(req)
+    return json(member.vendors)
   } catch (error) {
     return fail(error)
   }

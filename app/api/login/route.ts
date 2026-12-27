@@ -1,26 +1,41 @@
 import { NextResponse } from 'next/server'
 
 import { ApiError } from '@/lib/errors'
-import { authenticate, me } from '@/lib/mock/engine'
+import { loadMemberContext, signInOnServer } from '@/lib/server/backend'
+import { EMAIL_PATTERN, normalizeEmail } from '@/lib/server/domain'
 import { fail, readBody } from '@/lib/server/http'
-import { createSession, getState, SESSION_COOKIE, SESSION_MAX_AGE_SECONDS } from '@/lib/server/store'
+import type { Me } from '@/lib/types'
+
+export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
   try {
-    const body = await readBody<{ email?: string; password?: string }>(req)
-    if (!body || typeof body !== 'object') throw new ApiError(400, 'Email and password are required.')
-    const state = getState()
-    const account = authenticate(state, body.email, body.password)
-    const token = createSession(account)
+    const body = await readBody<{ email?: unknown; password?: unknown }>(req)
+    if (!body || typeof body !== 'object') {
+      throw new ApiError(400, 'Email and password are required.')
+    }
+    if (typeof body.email !== 'string' || typeof body.password !== 'string') {
+      throw new ApiError(422, 'Enter your email and password.')
+    }
+    const email = normalizeEmail(body.email)
+    if (!EMAIL_PATTERN.test(email) || body.password.length < 1 || body.password.length > 128) {
+      throw new ApiError(401, 'Incorrect email or password.')
+    }
 
-    const response = NextResponse.json(me(state, account), { headers: { 'Cache-Control': 'no-store' } })
-    response.cookies.set(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: new URL(req.url).protocol === 'https:',
-      path: '/',
-      maxAge: SESSION_MAX_AGE_SECONDS,
-    })
+    const { user, cookie } = await signInOnServer(email, body.password)
+    const member = await loadMemberContext(user.id)
+
+    const payload: Me = {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      role: member?.role ?? 'treasurer',
+      society: member?.society ?? null,
+      vendors: member?.vendors ?? [],
+    }
+
+    const response = NextResponse.json(payload, { headers: { 'Cache-Control': 'no-store' } })
+    response.cookies.set(cookie.name, cookie.value, cookie.options)
     return response
   } catch (error) {
     return fail(error)
