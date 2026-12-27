@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils'
 
 interface VendorRow {
   key: string
+  id?: string
   name: string
   phone: string
 }
@@ -55,7 +56,14 @@ export function SetupForm() {
       setTankDepth(me.society.tankDepthCm ? String(me.society.tankDepthCm) : '')
     }
     if (me.vendors.length > 0) {
-      setVendors(me.vendors.map((vendor) => ({ key: nextRowKey(), name: vendor.name, phone: vendor.phone ?? '' })))
+      setVendors(
+        me.vendors.map((vendor) => ({
+          key: nextRowKey(),
+          id: vendor.id,
+          name: vendor.name,
+          phone: vendor.phone ?? '',
+        })),
+      )
     }
   }, [me])
 
@@ -82,7 +90,7 @@ export function SetupForm() {
   }
 
   function addVendor() {
-    if (vendors.length >= 12) return
+    if (vendors.length >= 25) return
     setVendors((rows) => [...rows, { key: nextRowKey(), name: '', phone: '' }])
   }
 
@@ -136,21 +144,34 @@ export function SetupForm() {
         nextErrors[phoneKey] = 'Use 6–24 characters for the phone number, or leave it blank.'
         return
       }
-      vendorPayload.push({ name: vendorName, phone: phone.length > 0 ? phone : null })
+      vendorPayload.push({
+        ...(row.id ? { id: row.id } : {}),
+        name: vendorName,
+        phone: phone.length > 0 ? phone : null,
+      })
     })
     if (vendorPayload.length === 0 && Object.keys(nextErrors).length === 0) {
       nextErrors.vendors = 'Add at least one water vendor.'
     }
 
+    const isEditingExisting = Boolean(me?.society && me.vendors.length > 0)
     const guard = guardName.trim()
-    if (guard.length < 2) nextErrors.guardName = 'Enter the guard’s name.'
     const email = guardEmail.trim().toLowerCase()
-    if (!EMAIL_PATTERN.test(email)) {
-      nextErrors.guardEmail = 'Enter a valid email for the guard account.'
-    } else if (me && email === me.email.toLowerCase()) {
-      nextErrors.guardEmail = 'Use a different email from the treasurer account.'
+    const touchedGuard = Boolean(guard || email || guardPassword)
+
+    let guardPayload: SetupInput['guard'] | undefined
+    if (!isEditingExisting || touchedGuard) {
+      if (guard.length < 2) nextErrors.guardName = 'Enter the guard’s name.'
+      if (!EMAIL_PATTERN.test(email)) {
+        nextErrors.guardEmail = 'Enter a valid email for the guard account.'
+      } else if (me && email === me.email.toLowerCase()) {
+        nextErrors.guardEmail = 'Use a different email from the treasurer account.'
+      }
+      if (guardPassword.length < 8) nextErrors.guardPassword = 'Use at least 8 characters.'
+      if (!nextErrors.guardName && !nextErrors.guardEmail && !nextErrors.guardPassword) {
+        guardPayload = { name: guard, email, password: guardPassword }
+      }
     }
-    if (guardPassword.length < 8) nextErrors.guardPassword = 'Use at least 8 characters.'
 
     setErrors(nextErrors)
     if (Object.keys(nextErrors).length > 0) return { nextErrors, payload: null }
@@ -163,7 +184,7 @@ export function SetupForm() {
         tankWidthM: width,
         tankDepthCm: depth,
         vendors: vendorPayload,
-        guard: { name: guard, email, password: guardPassword },
+        ...(guardPayload ? { guard: guardPayload } : {}),
       },
     }
   }
@@ -300,7 +321,7 @@ export function SetupForm() {
             <h2 id="setup-vendors" className="font-mono text-[11px] font-medium tracking-[0.16em] uppercase">
               Water vendors
             </h2>
-            <span className="font-mono text-[10px] text-muted-foreground">{vendors.length}/12</span>
+            <span className="font-mono text-[10px] text-muted-foreground">{vendors.length}/25</span>
           </div>
           <div className="px-4 py-4">
             {errors.vendors ? (
@@ -351,7 +372,7 @@ export function SetupForm() {
                 </li>
               ))}
             </ul>
-            <Button variant="outline" className="mt-4" onClick={addVendor} disabled={vendors.length >= 12}>
+            <Button variant="outline" className="mt-4" onClick={addVendor} disabled={vendors.length >= 25}>
               <Plus aria-hidden="true" />
               Add vendor
             </Button>
@@ -362,7 +383,7 @@ export function SetupForm() {
         <section className="border border-border bg-card text-card-foreground" aria-labelledby="setup-guard">
           <div className="border-b border-border px-4 py-3">
             <h2 id="setup-guard" className="font-mono text-[11px] font-medium tracking-[0.16em] uppercase">
-              Guard account
+              {perfectSetup ? 'Guard account · optional (leave blank to keep current)' : 'Guard account'}
             </h2>
           </div>
           <div className="px-4 py-4">

@@ -9,8 +9,10 @@ import type {
   ReadingPhase,
   SetupInput,
   SharedReceipt,
+  UpdateDeliveryInput,
   UploadTicket,
   Vendor,
+  VendorInput,
 } from './types'
 
 /**
@@ -24,7 +26,11 @@ export interface ApiClient {
   logout(): Promise<void>
   setup(input: SetupInput): Promise<Me>
   getVendors(): Promise<Vendor[]>
+  createVendor(input: VendorInput): Promise<Vendor>
+  updateVendor(id: string, input: Partial<VendorInput>): Promise<Vendor>
+  deleteVendor(id: string): Promise<void>
   createDelivery(input: CreateDeliveryInput): Promise<DeliveryDetail>
+  updateDelivery(id: string, input: UpdateDeliveryInput): Promise<DeliveryDetail>
   getUploadUrl(id: string, phase: ReadingPhase): Promise<UploadTicket>
   uploadPhoto(url: string, blob: Blob): Promise<void>
   postReading(id: string, input: ReadingInput): Promise<DeliveryDetail>
@@ -80,8 +86,23 @@ const httpClient: ApiClient = {
   },
   setup: (input) => request<Me>('/api/setup', { method: 'POST', body: JSON.stringify(input) }),
   getVendors: () => request<Vendor[]>('/api/vendors'),
+  createVendor: (input) =>
+    request<Vendor>('/api/vendors', { method: 'POST', body: JSON.stringify(input) }),
+  updateVendor: (id, input) =>
+    request<Vendor>(`/api/vendors/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
+  deleteVendor: async (id) => {
+    await request<{ ok: true }>(`/api/vendors/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  },
   createDelivery: (input) =>
     request<DeliveryDetail>('/api/deliveries', { method: 'POST', body: JSON.stringify(input) }),
+  updateDelivery: (id, input) =>
+    request<DeliveryDetail>(`/api/deliveries/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    }),
   getUploadUrl: (id, phase) =>
     request<UploadTicket>(`/api/deliveries/${encodeURIComponent(id)}/upload-url`, {
       method: 'POST',

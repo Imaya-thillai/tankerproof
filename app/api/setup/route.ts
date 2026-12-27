@@ -57,20 +57,42 @@ export async function POST(req: Request) {
       seenNames.add(key)
       const rawPhone = typeof vendor?.phone === 'string' ? vendor.phone.trim() : ''
       const phone = rawPhone.length > 0 ? requireText(rawPhone, 'Vendor phone', 6, 24) : null
-      return { name, phone, key }
+      const id = typeof vendor?.id === 'string' && vendor.id.trim() ? vendor.id.trim() : null
+      return { id, name, phone, key }
     })
 
-    const guardName = requireText(input.guard?.name, 'Guard name', 2, 60)
-    const guardEmail = normalizeEmail(requireText(input.guard?.email, 'Guard email', 5, 120))
-    if (!EMAIL_PATTERN.test(guardEmail)) {
-      throw new ApiError(422, 'Enter a valid email for the guard account.')
-    }
-    const guardPassword = requireText(input.guard?.password, 'Guard password', 8, 128)
-    if (guardEmail === normalizeEmail(user.email)) {
-      throw new ApiError(409, 'That email already belongs to the treasurer account. Use another email for the guard.')
+    const hasGuardInput = Boolean(
+      input.guard &&
+        (input.guard.name?.trim() || input.guard.email?.trim() || input.guard.password?.trim()),
+    )
+
+    // Guard is required only for initial setup; when editing an existing society, leaving guard blank keeps it unchanged.
+    const admin = getAdminClient()
+    let hasExistingGuard = false
+    if (existingMember?.societyId) {
+      const { data: guardRows } = await admin
+        .from('member')
+        .select('user_id')
+        .eq('society_id', existingMember.societyId)
+        .eq('role', 'guard')
+        .limit(1)
+      hasExistingGuard = Boolean(guardRows && guardRows.length > 0)
     }
 
-    const admin = getAdminClient()
+    let guardSpec: { name: string; email: string; password: string } | null = null
+    if (hasGuardInput || !hasExistingGuard) {
+      const guardName = requireText(input.guard?.name, 'Guard name', 2, 60)
+      const guardEmail = normalizeEmail(requireText(input.guard?.email, 'Guard email', 5, 120))
+      if (!EMAIL_PATTERN.test(guardEmail)) {
+        throw new ApiError(422, 'Enter a valid email for the guard account.')
+      }
+      const guardPassword = requireText(input.guard?.password, 'Guard password', 8, 128)
+      if (guardEmail === normalizeEmail(user.email)) {
+        throw new ApiError(409, 'That email already belongs to the treasurer account. Use another email for the guard.')
+      }
+      guardSpec = { name: guardName, email: guardEmail, password: guardPassword }
+    }
+
     let societyId = existingMember?.societyId ?? null
 
     if (!societyId) {
@@ -122,74 +144,113 @@ export async function POST(req: Request) {
       if (tankErr) throw new ApiError(500, 'Could not create tank.')
     }
 
-    // Preserve existing vendor IDs by case-insensitive name so delivery FKs stay intact
-    const existingByKey = new Map(
-      (existingMember?.vendors ?? []).map((v) => [v.name.toLowerCase(), v]),
-    )
+    // Sync vendors by id first (preserves delivery FKs across renames), then by case-insensitive name
+    const existingVendors = existingMember?.vendors ?? []
+    const existingById = new Map(existingVendors.map((v) => [v.id, v]))
+    const existingByName = new Map(existingVendors.map((v) => [v.name.toLowerCase(), v]))
+    const keptIds = new Set<string>()
+
     for (const v of cleanedVendors) {
-      const prev = existingByKey.get(v.key)
+      const prev = (v.id ? existingById.get(v.id) : undefined) ?? existingByName.get(v.key)
       if (prev) {
-        await admin
+        keptIds.add(prev.id)
+        const { error: updErr } = await admin
           .from('vendor')
           .update({ name: v.name, phone: v.phone })
           .eq('id', prev.id)
           .eq('society_id', societyId)
+        if (updErr) {
+          if (updErr.code === '23505') {
+            throw new ApiError(409, `“${v.name}” is already used by another vendor.`)
+          }
+          throw new ApiError(500, 'Could not update vendor.')
+        }
       } else {
-        const { error: insErr } = await admin.from('vendor').insert({
-          society_id: societyId,
-          name: v.name,
-          phone: v.phone,
-        })
-        if (insErr) throw new ApiError(500, 'Could not save vendor.')
+        const { data: inserted, error: insErr } = await admin
+          .from('vendor')
+          .insert({
+            society_id: societyId,
+            name: v.name,
+            phone: v.phone,
+          })
+          .select('id')
+          .single()
+        if (insErr || !inserted) {
+          if (insErr?.code === '23505') {
+            throw new ApiError(409, `“${v.name}” is already in your vendor list.`)
+          }
+          throw new ApiError(500, 'Could not save vendor.')
+        }
+        keptIds.add(String(inserted.id))
       }
     }
 
-    // Ensure guard auth account exists and belongs to this society
-    const adminAuth = getAdminAuth()
-    const { data: searchData } = await adminAuth.listUsers({
-      search: { field: 'email', value: guardEmail },
-      limit: 10,
-    })
-    const existingGuard = searchData?.users?.find(
-      (u) => normalizeEmail(u.email ?? '') === guardEmail,
-    )
-
-    let guardUserId: string
-    if (existingGuard) {
-      const { data: otherMembership } = await admin
-        .from('member')
-        .select('society_id, role')
-        .eq('user_id', existingGuard.id)
-        .maybeSingle()
-
-      if (otherMembership && String(otherMembership.society_id) !== societyId) {
-        throw new ApiError(409, 'That email already belongs to another society.')
+    // Delete vendors removed from the form if they have no delivery history
+    const removedVendors = existingVendors.filter((v) => !keptIds.has(v.id))
+    for (const rv of removedVendors) {
+      const { data: linked } = await admin
+        .from('delivery')
+        .select('id')
+        .eq('vendor_id', rv.id)
+        .eq('society_id', societyId)
+        .limit(1)
+      if (linked && linked.length > 0) {
+        throw new ApiError(
+          409,
+          `Cannot remove “${rv.name}” because it has recorded deliveries. Keep it in the list or rename it.`,
+        )
       }
-      if (otherMembership && otherMembership.role !== 'guard') {
-        throw new ApiError(409, 'That email already belongs to a treasurer account.')
-      }
+      await admin.from('vendor').delete().eq('id', rv.id).eq('society_id', societyId)
+    }
 
-      await adminAuth.updateUser({ userId: existingGuard.id, data: { name: guardName } })
-      await adminAuth.setUserPassword({ userId: existingGuard.id, newPassword: guardPassword })
-      guardUserId = existingGuard.id
-    } else {
-      const { data: created, error: createErr } = await adminAuth.createUser({
-        email: guardEmail,
-        password: guardPassword,
-        name: guardName,
+    // Create/update guard account only when provided (or required on first setup)
+    if (guardSpec) {
+      const adminAuth = getAdminAuth()
+      const { data: searchData } = await adminAuth.listUsers({
+        search: { field: 'email', value: guardSpec.email },
+        limit: 10,
       })
-      if (createErr || !created?.user?.id) {
-        throw new ApiError(500, 'Could not create guard account.')
-      }
-      guardUserId = created.user.id
-    }
+      const existingGuard = searchData?.users?.find(
+        (u) => normalizeEmail(u.email ?? '') === guardSpec!.email,
+      )
 
-    const { error: guardMemErr } = await admin.from('member').upsert(
-      { society_id: societyId, user_id: guardUserId, role: 'guard' },
-      { onConflict: 'society_id,user_id' },
-    )
-    if (guardMemErr) {
-      throw new ApiError(500, 'Could not link guard account to society.')
+      let guardUserId: string
+      if (existingGuard) {
+        const { data: otherMembership } = await admin
+          .from('member')
+          .select('society_id, role')
+          .eq('user_id', existingGuard.id)
+          .maybeSingle()
+
+        if (otherMembership && String(otherMembership.society_id) !== societyId) {
+          throw new ApiError(409, 'That email already belongs to another society.')
+        }
+        if (otherMembership && otherMembership.role !== 'guard') {
+          throw new ApiError(409, 'That email already belongs to a treasurer account.')
+        }
+
+        await adminAuth.updateUser({ userId: existingGuard.id, data: { name: guardSpec.name } })
+        await adminAuth.setUserPassword({ userId: existingGuard.id, newPassword: guardSpec.password })
+        guardUserId = existingGuard.id
+      } else {
+        const { data: created, error: createErr } = await adminAuth.createUser({
+          email: guardSpec.email,
+          password: guardSpec.password,
+          name: guardSpec.name,
+        })
+        if (createErr || !created?.user?.id) {
+          throw new ApiError(500, 'Could not create guard account.')
+        }
+        guardUserId = created.user.id
+      }
+
+      const { error: guardMemErr } = await admin.from('member').upsert(
+        { society_id: societyId, user_id: guardUserId, role: 'guard' },
+        { onConflict: 'society_id,user_id' },
+      )
+      if (guardMemErr) {
+        throw new ApiError(500, 'Could not link guard account to society.')
+      }
     }
 
     const updated = await loadMemberContext(user.id)

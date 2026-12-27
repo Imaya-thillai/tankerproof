@@ -7,7 +7,7 @@ export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const AI_DIFF_TOLERANCE_CM = 2
 export const MAX_NOTE_LENGTH = 280
-export const MAX_VENDORS = 12
+export const MAX_VENDORS = 25
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase()

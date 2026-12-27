@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react'
 import useSWR from 'swr'
 
 import { Button, MonoLabel, Notice, Shell, Spinner, StatusChip, inputStyles } from '@/components/controls'
+import { VendorManager } from '@/components/dashboard/vendor-manager'
 import { useRequireRole } from '@/components/session'
 import { api, isMockApi } from '@/lib/api'
 import { RULE_SHORTFALL_PCT, round1 } from '@/lib/calc'
@@ -126,10 +127,10 @@ export function Dashboard() {
   }
 
   const deliveries = deliveriesQuery.data ?? []
-  // Vendor names are the stable key here: a vendor re-added in setup with a new id still groups with its history.
-  const vendorNames = Array.from(new Set(deliveries.map((item) => item.vendorName))).sort((a, b) =>
-    a.localeCompare(b),
-  )
+  // Include all society vendors (even with 0 trips) plus any historical delivery vendor names.
+  const vendorNames = Array.from(
+    new Set([...me.vendors.map((v) => v.name), ...deliveries.map((item) => item.vendorName)]),
+  ).sort((a, b) => a.localeCompare(b))
   const activeVendor = vendorFilter === 'all' || vendorNames.includes(vendorFilter) ? vendorFilter : 'all'
   const rows = deliveries.filter(
     (item) =>
@@ -154,21 +155,6 @@ export function Dashboard() {
     key,
     count: rows.filter((item) => item.status === key).length,
   })).filter((entry) => entry.count > 0)
-
-  const vendorGroups = new Map<string, { vendorName: string; billed: number; received: number; short: number }>()
-  for (const item of settled) {
-    const group = vendorGroups.get(item.vendorName) ?? {
-      vendorName: item.vendorName,
-      billed: 0,
-      received: 0,
-      short: 0,
-    }
-    group.billed += item.billedL
-    group.received += item.receivedL
-    if (item.shortL > 0) group.short += item.shortL
-    vendorGroups.set(item.vendorName, group)
-  }
-  const vendorRows = Array.from(vendorGroups.values()).sort((a, b) => b.billed - a.billed)
 
   function clearFilters() {
     setVendorFilter('all')
@@ -291,74 +277,17 @@ export function Dashboard() {
         </p>
       ) : null}
 
-      {/* Per-vendor bars */}
-      <section className="mt-5 border border-border bg-card text-card-foreground" aria-labelledby="vendor-bars-title">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border px-4 py-3">
-          <h2 id="vendor-bars-title" className="font-mono text-[10px] font-medium tracking-[0.16em] uppercase">
-            Billed vs received · per vendor · {monthLabel(activeMonth)}
-          </h2>
-          <div className="flex items-center gap-4 font-mono text-[9px] tracking-[0.1em] text-muted-foreground uppercase">
-            <span className="flex items-center gap-1.5">
-              <span className="size-2.5 bg-primary" aria-hidden="true" />
-              Received
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="hatch-short size-2.5 border border-destructive/40" aria-hidden="true" />
-              Shortfall
-            </span>
-          </div>
-        </div>
-
-        {vendorRows.length === 0 ? (
-          <p className="px-4 py-6 text-sm leading-relaxed text-muted-foreground">
-            No settled deliveries for this selection yet. Bars appear once a delivery has both readings.
-          </p>
-        ) : (
-          <ul className="divide-y divide-border/60">
-            {vendorRows.map((vendor) => {
-              const receivedWidth = vendor.billed > 0 ? Math.min(100, (vendor.received / vendor.billed) * 100) : 0
-              const shortWidth =
-                vendor.billed > 0 ? Math.min(100 - receivedWidth, Math.max(0, (vendor.short / vendor.billed) * 100)) : 0
-              const vendorShortPct = vendor.billed > 0 ? round1((vendor.short / vendor.billed) * 100) : 0
-              const overTolerance = vendor.short > 0 && vendorShortPct > RULE_SHORTFALL_PCT
-              return (
-                <li key={vendor.vendorName} className="px-4 py-3.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                    <span className="text-sm font-medium">{vendor.vendorName}</span>
-                    <span
-                      className={cn(
-                        'tabular font-mono text-[11px]',
-                        overTolerance ? 'text-destructive' : 'text-muted-foreground',
-                      )}
-                    >
-                      {vendor.short > 0
-                        ? `Short ${formatLitres(vendor.short)} · ${formatPct(vendorShortPct)}`
-                        : 'Within tolerance'}
-                    </span>
-                  </div>
-                  <div
-                    className="mt-2 flex h-3 w-full overflow-hidden border border-border bg-background"
-                    role="img"
-                    aria-label={`${vendor.vendorName}: billed ${formatLitres(vendor.billed)}, received ${formatLitres(vendor.received)}, short ${formatLitres(vendor.short)}.`}
-                  >
-                    <span className="h-full bg-primary" style={{ width: `${receivedWidth}%` }} />
-                    {vendor.short > 0 ? (
-                      <span className="hatch-short h-full opacity-70" style={{ width: `${shortWidth}%` }} />
-                    ) : null}
-                  </div>
-                  <p className="tabular mt-1.5 flex flex-wrap gap-x-5 gap-y-0.5 font-mono text-[10px] text-muted-foreground">
-                    <span>Billed {formatLitres(vendor.billed)}</span>
-                    <span>Received {formatLitres(vendor.received)}</span>
-                    <span className={cn(vendor.short > 0 && 'text-destructive')}>
-                      Short {formatLitres(vendor.short)}
-                    </span>
-                  </p>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
+      <VendorManager
+        vendors={me.vendors}
+        deliveries={deliveries}
+        monthLabelText={monthLabel(activeMonth)}
+        activeVendor={activeVendor}
+        onSelectVendor={setVendorFilter}
+        onDataChanged={() => {
+          void monthsQuery.mutate()
+          void deliveriesQuery.mutate()
+        }}
+      />
 
       {/* Register */}
       <section className="mt-5 border border-border bg-card text-card-foreground" aria-labelledby="register-title">

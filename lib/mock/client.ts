@@ -10,9 +10,12 @@ import type {
   ReadingPhase,
   SetupInput,
   SharedReceipt,
+  UpdateDeliveryInput,
   UploadTicket,
   Vendor,
+  VendorInput,
 } from '../types'
+import { RULE_SHORTFALL_PCT, shortfallPct } from '../calc'
 import {
   authenticate,
   createDelivery,
@@ -164,11 +167,80 @@ export const mockClient: ApiClient = {
     return listVendors(load())
   },
 
+  async createVendor(input: VendorInput): Promise<Vendor> {
+    await wait(120)
+    const state = load()
+    const account = currentAccount(state)
+    if (account.role !== 'treasurer') throw new ApiError(403, 'Only the treasurer can add vendors.')
+    const name = input.name.trim()
+    if (name.length < 2) throw new ApiError(422, 'Vendor name needs at least 2 characters.')
+    if (state.vendors.some((v) => v.name.toLowerCase() === name.toLowerCase())) {
+      throw new ApiError(409, `“${name}” is already in your vendor list.`)
+    }
+    const created: Vendor = { id: `v_${Date.now().toString(36)}`, name, phone: input.phone?.trim() || null }
+    state.vendors.push(created)
+    save()
+    return { ...created }
+  },
+
+  async updateVendor(id: string, input: Partial<VendorInput>): Promise<Vendor> {
+    await wait(120)
+    const state = load()
+    const account = currentAccount(state)
+    if (account.role !== 'treasurer') throw new ApiError(403, 'Only the treasurer can edit vendors.')
+    const vendor = state.vendors.find((v) => v.id === id)
+    if (!vendor) throw new ApiError(404, 'Vendor could not be found.')
+    if (input.name !== undefined) vendor.name = input.name.trim()
+    if (input.phone !== undefined) vendor.phone = input.phone?.trim() || null
+    for (const d of state.deliveries) {
+      if (d.vendorId === id) d.vendorName = vendor.name
+    }
+    save()
+    return { ...vendor }
+  },
+
+  async deleteVendor(id: string): Promise<void> {
+    await wait(120)
+    const state = load()
+    const account = currentAccount(state)
+    if (account.role !== 'treasurer') throw new ApiError(403, 'Only the treasurer can remove vendors.')
+    if (state.deliveries.some((d) => d.vendorId === id)) {
+      throw new ApiError(409, 'Cannot remove a vendor that has recorded deliveries.')
+    }
+    state.vendors = state.vendors.filter((v) => v.id !== id)
+    save()
+  },
+
   async createDelivery(input: CreateDeliveryInput): Promise<DeliveryDetail> {
     await wait(260)
     const state = load()
     const account = currentAccount(state)
     const record = createDelivery(state, account, input)
+    save()
+    return toDetail(state, record, urlFor)
+  },
+
+  async updateDelivery(id: string, input: UpdateDeliveryInput): Promise<DeliveryDetail> {
+    await wait(160)
+    const state = load()
+    const account = currentAccount(state)
+    if (account.role !== 'treasurer') throw new ApiError(403, 'Only the treasurer can modify deliveries.')
+    const record = getDeliveryRecord(state, account, id)
+    if (record.vendorReply) throw new ApiError(409, 'Vendor-answered receipt cannot be edited.')
+    if (input.billedL !== undefined) {
+      record.billedL = Math.round(input.billedL)
+      if (record.afterAt) {
+        record.shortL = record.billedL - record.receivedL
+        record.shortPct = shortfallPct(record.billedL, record.shortL)
+        if (input.status === undefined && record.status !== 'needs_review') {
+          record.status = record.shortPct > RULE_SHORTFALL_PCT ? 'short' : 'ok'
+        }
+      }
+    }
+    if (input.status !== undefined) {
+      if (!record.afterAt) throw new ApiError(409, 'Wait for the after reading before changing status.')
+      record.status = input.status
+    }
     save()
     return toDetail(state, record, urlFor)
   },

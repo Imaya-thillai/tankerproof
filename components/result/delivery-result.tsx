@@ -2,12 +2,13 @@
 
 import { ArrowLeft, Check, Copy, ExternalLink } from 'lucide-react'
 import Link from 'next/link'
-import { useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import useSWR from 'swr'
 
 import { CheckList } from '@/components/check-list'
 import {
   Button,
+  Field,
   MonoLabel,
   Notice,
   Shell,
@@ -19,7 +20,7 @@ import {
 import { Photo } from '@/components/photo'
 import { useRequireSession } from '@/components/session'
 import { ApiError, api } from '@/lib/api'
-import { RULE_SHORTFALL_PCT, evaluateChecks } from '@/lib/calc'
+import { MAX_BILLED_L, MIN_BILLED_L, RULE_SHORTFALL_PCT, evaluateChecks } from '@/lib/calc'
 import { errorMessage } from '@/lib/errors'
 import {
   formatCm,
@@ -104,6 +105,19 @@ export function DeliveryResult({ id }: { id: string }) {
   const [linkBusy, setLinkBusy] = useState(false)
   const [linkError, setLinkError] = useState<string | null>(null)
 
+  const [editBilled, setEditBilled] = useState('')
+  const [editStatus, setEditStatus] = useState<'ok' | 'short' | 'needs_review'>('needs_review')
+  const [saveBusy, setSaveBusy] = useState(false)
+  const [saveFeedback, setSaveFeedback] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+
+  useEffect(() => {
+    if (!query.data) return
+    setEditBilled(String(query.data.billedL))
+    if (query.data.status === 'ok' || query.data.status === 'short' || query.data.status === 'needs_review') {
+      setEditStatus(query.data.status)
+    }
+  }, [query.data])
+
   if (sessionLoading || !authorized) {
     return (
       <Shell className="max-w-5xl">
@@ -187,6 +201,41 @@ export function DeliveryResult({ id }: { id: string }) {
       setLinkError(errorMessage(caught, 'The vendor link could not be created. Try again.'))
     } finally {
       setLinkBusy(false)
+    }
+  }
+
+  async function handleTreasurerSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaveFeedback(null)
+    const parsed = Math.round(Number(editBilled))
+    if (!Number.isFinite(parsed) || parsed < MIN_BILLED_L || parsed > MAX_BILLED_L) {
+      setSaveFeedback({
+        tone: 'error',
+        text: `Billed litres must be between ${MIN_BILLED_L} and ${MAX_BILLED_L}.`,
+      })
+      return
+    }
+    setSaveBusy(true)
+    try {
+      const payload: { billedL: number; status?: 'ok' | 'short' | 'needs_review' } = {
+        billedL: parsed,
+      }
+      if (delivery?.afterAt) {
+        payload.status = editStatus
+      }
+      const updated = await api.updateDelivery(id, payload)
+      await query.mutate(updated, { revalidate: false })
+      setSaveFeedback({
+        tone: 'ok',
+        text: 'Saved. Shortfall and percentages recalculated from the tank readings.',
+      })
+    } catch (caught) {
+      setSaveFeedback({
+        tone: 'error',
+        text: caught instanceof ApiError ? caught.message : errorMessage(caught, 'Could not save changes.'),
+      })
+    } finally {
+      setSaveBusy(false)
     }
   }
 
@@ -467,6 +516,67 @@ export function DeliveryResult({ id }: { id: string }) {
               </div>
               <div className="px-4 py-1.5">
                 <CheckList checks={checks} className="border-t-0" />
+              </div>
+            </section>
+          ) : null}
+
+          {/* Treasurer controls */}
+          {me?.role === 'treasurer' ? (
+            <section className="border border-border bg-card text-card-foreground" aria-labelledby="result-treasurer">
+              <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+                <h2 id="result-treasurer" className="font-mono text-[10px] font-medium tracking-[0.16em] uppercase">
+                  Treasurer controls
+                </h2>
+                <MonoLabel>{delivery.vendorReply ? 'Locked' : 'Editable'}</MonoLabel>
+              </div>
+              <div className="px-4 py-4">
+                {delivery.vendorReply ? (
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    The vendor has already answered this receipt, so billed litres and status are permanently locked.
+                  </p>
+                ) : (
+                  <form onSubmit={handleTreasurerSave} className="flex flex-col gap-3">
+                    <Field id="edit-billed-l" label="Billed litres" hint={`${MIN_BILLED_L}–${MAX_BILLED_L}`}>
+                      <input
+                        id="edit-billed-l"
+                        type="number"
+                        min={MIN_BILLED_L}
+                        max={MAX_BILLED_L}
+                        step={100}
+                        value={editBilled}
+                        onChange={(e) => setEditBilled(e.target.value)}
+                        className={cn(inputStyles, 'tabular')}
+                        required
+                      />
+                    </Field>
+                    {delivery.afterAt ? (
+                      <Field id="edit-status" label="Status">
+                        <select
+                          id="edit-status"
+                          value={editStatus}
+                          onChange={(e) => setEditStatus(e.target.value as 'ok' | 'short' | 'needs_review')}
+                          className={inputStyles}
+                        >
+                          <option value="needs_review">Needs review</option>
+                          <option value="short">Short</option>
+                          <option value="ok">OK</option>
+                        </select>
+                      </Field>
+                    ) : (
+                      <p className="font-mono text-[10px] text-muted-foreground">
+                        Status unlocks once the guard saves the after reading.
+                      </p>
+                    )}
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      Guard level readings and photos stay locked. Saving recomputes shortfall on the server.
+                    </p>
+                    {saveFeedback ? <Notice tone={saveFeedback.tone}>{saveFeedback.text}</Notice> : null}
+                    <Button type="submit" disabled={saveBusy} block>
+                      {saveBusy ? <Spinner label="Saving" /> : <Check aria-hidden="true" />}
+                      {saveBusy ? 'Saving…' : 'Save changes'}
+                    </Button>
+                  </form>
+                )}
               </div>
             </section>
           ) : null}

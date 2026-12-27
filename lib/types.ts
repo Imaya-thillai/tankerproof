@@ -64,8 +64,18 @@ export interface SetupInput {
   tankLengthM: number
   tankWidthM: number
   tankDepthCm?: number | null
-  vendors: { name: string; phone?: string | null }[]
-  guard: { name: string; email: string; password: string }
+  vendors: { id?: string; name: string; phone?: string | null }[]
+  guard?: { name: string; email: string; password: string }
+}
+
+export interface VendorInput {
+  name: string
+  phone?: string | null
+}
+
+export interface UpdateDeliveryInput {
+  billedL?: number
+  status?: 'ok' | 'short' | 'needs_review'
 }
 
 export interface UploadTicket {
