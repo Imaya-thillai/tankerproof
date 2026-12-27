@@ -1,0 +1,30 @@
+name: Daily Health Check
+
+on:
+  schedule:
+    # Runs once daily at 03:30 UTC (09:00 IST)
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check /api/health
+        env:
+          APP_URL: ${{ vars.HEALTHCHECK_URL }}
+        run: |
+          if [ -z "$APP_URL" ]; then
+            echo "HEALTHCHECK_URL repository variable is not set."
+            exit 1
+          fi
+          TARGET="${APP_URL%/}/api/health"
+          echo "Calling $TARGET"
+          BODY=$(curl -sS -w "\n%{http_code}" --max-time 20 "$TARGET")
+          CODE=$(echo "$BODY" | tail -n1)
+          echo "$BODY" | sed '$d'
+          echo "HTTP status: $CODE"
+          test "$CODE" -eq 200
