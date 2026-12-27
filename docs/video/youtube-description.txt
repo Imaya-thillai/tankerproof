@@ -1,0 +1,22 @@
+#AWSAmplifyCompetition
+
+TankerProof — Proving water tanker shortfalls with AWS Amplify Gen 3, PostgreSQL Row-Level Security, private S3 presigned URLs, and Amazon Bedrock Vision (ap-south-1).
+
+Built for the AWS Amplify your Ideas Competition (#commercial-potential).
+
+Live app: https://tankerproof.amplify.app/
+GitHub repo (MIT License): https://github.com/Imaya-thillai/tankerproof
+Builder Center article: https://github.com/Imaya-thillai/tankerproof/blob/main/docs/ARTICLE.md
+
+Chapters:
+0:00 Title & Hook
+0:19 The Water Tanker Shortfall Problem
+0:35 How TankerProof Works (3 Steps)
+0:57 Architecture on AWS Amplify Gen 3
+1:22 AI Safety Net & Security (RLS + Single-Use Tokens)
+1:44 Verified Tests & Tiny Monthly Cost
+2:00 Live App & Closing
+
+Tech stack: Next.js 16, AWS Amplify Gen 3 (aws amplifygen3), Better Auth, Amplify PostgreSQL (RLS + immutability trigger), Amazon S3 (5-min presigned URLs), Amazon Bedrock (Converse API, ap-south-1), GitHub Actions daily health check, and AWS Agent Toolkit (aws-amplify v3 skill).
+
+Voiceover generated with Microsoft Edge Neural TTS (en-IN-NeerjaNeural). No copyrighted music or third-party trademarks used.

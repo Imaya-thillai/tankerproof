@@ -1,0 +1,26 @@
+TankerProof — Demo Video Narration Script (English, Female Voice: en-IN-NeerjaNeural)
+Target duration: ~2:25 (strictly under the 3:00 competition limit)
+Required disclosure: Verbal mention of "AWS Amplify your Ideas Competition"
+
+---
+
+[SLIDE 1 — Title & Hook]
+Hi! Welcome to TankerProof, built for the AWS Amplify your Ideas Competition. Apartment societies pay for water tankers by the trip, yet rarely know if the full load arrived. TankerProof turns every delivery into verified, tamper-proof evidence.
+
+[SLIDE 2 — The Problem & Impact]
+Picture a hundred-flat society ordering thirty tankers a month at ten thousand litres each. Just ten percent short means thirty thousand litres vanish monthly — three hundred and sixty thousand litres lost every year, with no timestamped proof.
+
+[SLIDE 3 — How TankerProof Works]
+It works in three steps. Before unloading, the guard confirms the pump is off, photographs the dip pole, and logs the starting level. Afterward, the server calculates exact litres received from tank geometry. If shortfall exceeds five percent, the treasurer sends a single-use receipt link to the vendor.
+
+[SLIDE 4 — Architecture on AWS Amplify Gen 3]
+TankerProof runs on Next.js 16 and AWS Amplify Gen 3, built with the AWS Agent Toolkit aws-amplify version 3 skill. Amplify runs Better Auth, managed PostgreSQL, and scoped IAM roles in ap-south-1. Photos use private S3 five-minute presigned URLs, and Amazon Bedrock cross-checks both dip-pole images.
+
+[SLIDE 5 — AI Safety Net & Security]
+If Bedrock fails or differs from the typed level by over two centimetres, the trip is flagged needs review — without ever overwriting the guard's entry. Row-Level Security isolates each society, column grants hide token hashes, a trigger locks saved readings, and vendor tokens store only a SHA-256 hash expiring in fourteen days.
+
+[SLIDE 6 — Verified Tests & Running Cost]
+Forty-five unit tests and nine live RLS checks pass automatically, with a daily GitHub Actions health check. On the Amplify free tier, running TankerProof costs roughly twenty-five cents to one dollar fifty-five cents per month.
+
+[SLIDE 7 — Live App & Closing]
+Try TankerProof live at tankerproof.amplify.app, with full MIT-licensed code on GitHub. Thanks for watching our AWS Amplify your Ideas Competition entry!

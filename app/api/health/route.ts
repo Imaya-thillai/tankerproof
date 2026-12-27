@@ -9,7 +9,7 @@ export async function GET() {
     const admin = getAdminClient()
     const { error } = await admin
       .from('society')
-      .select('id', { head: true, count: 'exact' })
+      .select('id')
       .limit(1)
 
     if (error) {
