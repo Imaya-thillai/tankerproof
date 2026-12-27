@@ -1,0 +1,180 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--card-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) * 1.5);
+  --radius-xl: calc(var(--radius) * 2);
+}
+
+/* Off-white instrument paper / near-black instrument panel, one water blue, red held back for shortfalls. */
+:root {
+  color-scheme: light;
+  --radius: 4px;
+
+  --background: #e8e7e1;
+  --foreground: #111413;
+  --card: #f2f1ec;
+  --card-foreground: #111413;
+  --primary: #0b6883;
+  --primary-foreground: #f4fbfd;
+  --secondary: #dcdad2;
+  --secondary-foreground: #111413;
+  --muted: #dfddd6;
+  --muted-foreground: #545b58;
+  --accent: #d3e4e9;
+  --accent-foreground: #0a3c4c;
+  --destructive: #b3261e;
+  --destructive-foreground: #fff8f7;
+  --border: #b8b6ad;
+  --input: #96948b;
+  --ring: #0b6883;
+}
+
+/*
+ * The theme is chosen with CSS alone so the first paint is correct without an
+ * inline <head> script: follow the system when no explicit choice is stored,
+ * and let the toggle mark the root with .light or .dark.
+ */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    color-scheme: dark;
+    --background: #0d1011;
+    --foreground: #e9ebe6;
+    --card: #15191a;
+    --card-foreground: #e9ebe6;
+    --primary: #58b7d1;
+    --primary-foreground: #052029;
+    --secondary: #1e2425;
+    --secondary-foreground: #e9ebe6;
+    --muted: #1b2122;
+    --muted-foreground: #9ba6a2;
+    --accent: #10313b;
+    --accent-foreground: #c3e8f2;
+    --destructive: #ff6a5c;
+    --destructive-foreground: #1d0603;
+    --border: #2c3536;
+    --input: #3d4849;
+    --ring: #58b7d1;
+  }
+}
+
+:root.dark {
+  color-scheme: dark;
+  --background: #0d1011;
+  --foreground: #e9ebe6;
+  --card: #15191a;
+  --card-foreground: #e9ebe6;
+  --primary: #58b7d1;
+  --primary-foreground: #052029;
+  --secondary: #1e2425;
+  --secondary-foreground: #e9ebe6;
+  --muted: #1b2122;
+  --muted-foreground: #9ba6a2;
+  --accent: #10313b;
+  --accent-foreground: #c3e8f2;
+  --destructive: #ff6a5c;
+  --destructive-foreground: #1d0603;
+  --border: #2c3536;
+  --input: #3d4849;
+  --ring: #58b7d1;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    font-feature-settings: 'ss01';
+  }
+
+  /* Readings are tabular so digits do not jump while values change. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  input[type='number']::-webkit-outer-spin-button,
+  input[type='number']::-webkit-inner-spin-button {
+    appearance: none;
+    margin: 0;
+  }
+
+  input[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+}
+
+@layer components {
+  /* Hairline tick rail used as a measuring scale under panels. */
+  .tick-rail {
+    background-image: repeating-linear-gradient(
+      to right,
+      var(--border) 0,
+      var(--border) 1px,
+      transparent 1px,
+      transparent 8px
+    );
+    background-size: 100% 6px;
+    background-repeat: no-repeat;
+  }
+
+  /* Red hatch for the shortfall segment of volume bars. */
+  .hatch-short {
+    background-image: repeating-linear-gradient(
+      -45deg,
+      var(--destructive) 0,
+      var(--destructive) 3px,
+      transparent 3px,
+      transparent 6px
+    );
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
