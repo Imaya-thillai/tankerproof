@@ -12,6 +12,7 @@ A typical 100-flat apartment society ordering **30 tankers/month** at **10,000 L
 - **30,000 L/month** (300,000+ L/year) is billed but never enters the sump.
 - **TankerProof** costs **~\$0.25 – \$1.55/month** to operate in `ap-south-1` on the AWS Amplify Gen 3 free tier — paying for itself on the very first caught short load.
 
+
 Built on **Next.js 16 (App Router)** and **AWS Amplify Gen 3** (`aws amplifygen3`, PostgreSQL with Row-Level Security, Better Auth, private S3 bucket, Amazon Bedrock in `ap-south-1`), scaffolded and verified using the official **AWS Agent Toolkit `aws-amplify` (v3) skill**.
 
 ---
